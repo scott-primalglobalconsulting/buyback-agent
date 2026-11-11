@@ -48,6 +48,25 @@ describe('sign-in captcha', () => {
     expect(submitTag(html)).toContain('disabled');
   });
 
+  it('captchaGate holds submit while a token is pending', async () => {
+    const { captchaGate } = await import('@/app/sign-in/sign-in-form');
+    expect(captchaGate('1x00000000000000000000AA', null, false)).toEqual({ holdSubmit: true, notice: null });
+    expect(captchaGate('1x00000000000000000000AA', 'tok', false)).toEqual({ holdSubmit: false, notice: null });
+  });
+
+  it('captchaGate releases submit and shows the reload line when the widget fails', async () => {
+    const { captchaGate } = await import('@/app/sign-in/sign-in-form');
+    const gate = captchaGate('1x00000000000000000000AA', null, true);
+    expect(gate.holdSubmit).toBe(false);
+    expect(gate.notice).toMatch(/reload the page/i);
+    expect(gate.notice).not.toContain('!');
+  });
+
+  it('captchaGate with no site key never holds submit or shows a notice', async () => {
+    const { captchaGate } = await import('@/app/sign-in/sign-in-form');
+    expect(captchaGate(undefined, null, false)).toEqual({ holdSubmit: false, notice: null });
+  });
+
   it('loads Turnstile only from challenges.cloudflare.com', () => {
     const src = readFileSync(join(process.cwd(), 'app/sign-in/turnstile.tsx'), 'utf8');
     const urls = src.match(/https:\/\/[^\s'"`)]+/g) ?? [];

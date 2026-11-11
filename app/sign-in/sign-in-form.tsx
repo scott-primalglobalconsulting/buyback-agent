@@ -31,6 +31,24 @@ export function otpOptions(
   return options;
 }
 
+// What the captcha means for submit. A pending token holds it; a widget that
+// failed (script blocked, widget error) does not, because Supabase's captcha
+// setting is the enforcer and a load failure must not become a sign-in outage.
+export function captchaGate(
+  siteKey: string | undefined,
+  captchaToken: string | null,
+  captchaFailed: boolean,
+): { holdSubmit: boolean; notice: string | null } {
+  if (siteKey === undefined) return { holdSubmit: false, notice: null };
+  if (captchaFailed) {
+    return {
+      holdSubmit: false,
+      notice: 'The security check did not load. If sign-in fails, reload the page.',
+    };
+  }
+  return { holdSubmit: !captchaToken, notice: null };
+}
+
 export function SignInForm({ initialError }: { initialError?: string }) {
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<Status>('idle');
@@ -39,6 +57,13 @@ export function SignInForm({ initialError }: { initialError?: string }) {
   );
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [widgetKey, setWidgetKey] = useState(0);
+  const [captchaFailed, setCaptchaFailed] = useState(false);
+  const captcha = captchaGate(TURNSTILE_SITE_KEY, captchaToken, captchaFailed);
+
+  function onToken(token: string | null) {
+    setCaptchaToken(token);
+    if (token) setCaptchaFailed(false);
+  }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -110,13 +135,19 @@ export function SignInForm({ initialError }: { initialError?: string }) {
         />
         {message ? <p className="signin-error">{message}</p> : null}
         {TURNSTILE_SITE_KEY ? (
-          <Turnstile key={widgetKey} siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} />
+          <Turnstile
+            key={widgetKey}
+            siteKey={TURNSTILE_SITE_KEY}
+            onToken={onToken}
+            onError={() => setCaptchaFailed(true)}
+          />
         ) : null}
+        {captcha.notice ? <p className="signin-error">{captcha.notice}</p> : null}
         <div className="state-actions">
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={status === 'sending' || (TURNSTILE_SITE_KEY !== undefined && !captchaToken)}
+            disabled={status === 'sending' || captcha.holdSubmit}
           >
             {status === 'sending' ? 'Sending...' : 'Send magic link'}
           </button>

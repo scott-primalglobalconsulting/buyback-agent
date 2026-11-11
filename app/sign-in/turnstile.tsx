@@ -3,6 +3,8 @@
 // Cloudflare Turnstile widget, loaded as a plain <script> (no npm package).
 // A plain effect rather than next/script, so server rendering emits only the
 // container. Supabase Auth verifies the token server-side; this only obtains it.
+// onError fires when the script fails to load or the widget errors, so the form
+// can stop holding submit (Supabase stays the only enforcer).
 import { useEffect, useRef } from 'react';
 
 type TurnstileApi = {
@@ -30,15 +32,19 @@ const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render
 export function Turnstile({
   siteKey,
   onToken,
+  onError,
 }: {
   siteKey: string;
   onToken: (token: string | null) => void;
+  onError: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   // Held in a ref so a new callback identity each render does not re-run the effect.
   const onTokenRef = useRef(onToken);
+  const onErrorRef = useRef(onError);
   useEffect(() => {
     onTokenRef.current = onToken;
+    onErrorRef.current = onError;
   });
 
   useEffect(() => {
@@ -51,8 +57,17 @@ export function Turnstile({
         sitekey: siteKey,
         callback: (t) => onTokenRef.current(t),
         'expired-callback': () => onTokenRef.current(null),
-        'error-callback': () => onTokenRef.current(null),
+        'error-callback': () => {
+          onTokenRef.current(null);
+          onErrorRef.current();
+        },
       });
+    }
+
+    // A failed tag never retries, so drop it: the next mount appends a fresh one.
+    function loadFailed() {
+      script?.remove();
+      if (!cancelled) onErrorRef.current();
     }
 
     let script = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null;
@@ -67,11 +82,13 @@ export function Turnstile({
         document.head.appendChild(script);
       }
       script.addEventListener('load', render);
+      script.addEventListener('error', loadFailed);
     }
 
     return () => {
       cancelled = true;
       script?.removeEventListener('load', render);
+      script?.removeEventListener('error', loadFailed);
       if (widgetId !== undefined) window.turnstile?.remove(widgetId);
     };
   }, [siteKey]);
