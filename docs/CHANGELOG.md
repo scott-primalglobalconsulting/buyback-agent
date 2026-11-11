@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Turnstile captcha on sign-in (2026-11-11)
+
+`signInWithOtp` ran in the browser with no captcha, so a script could create
+`auth.users` rows for any address and send mail from the project's domain
+(`40-adversarial-server.md:168-194`).
+
+- **`app/sign-in/turnstile.tsx`:** Cloudflare Turnstile widget, loaded as a
+  `<script>` from `challenges.cloudflare.com` (no npm package); explicit render,
+  removed on unmount.
+- **`app/sign-in/sign-in-form.tsx`:** `otpOptions()` passes the token to
+  `signInWithOtp` as `captchaToken`. The widget remounts after every attempt
+  (a token is single-use). Submit is held until a token arrives. With
+  `NEXT_PUBLIC_TURNSTILE_SITE_KEY` unset or empty there is no widget and no hold,
+  which is the local default (`supabase/config.toml` keeps captcha off).
+- **Docs:** `.env.example`, `docs/architecture/local-dev.md`,
+  `docs/architecture/auth-email.md` ("Captcha (Turnstile)"), `SECURITY.md`.
+- **Pinned by:** `__tests__/sign-in.test.tsx` (5 new). Gates green: 138 tests.
+- **Not yet verified:** the browser checks (no key: magic link lands in `/app`;
+  test key `1x00000000000000000000AA`: widget re-renders after a failed send and
+  the second `/auth/v1/otp` body carries a different `captcha_token`). The
+  implementing sandbox could not reach Docker (local Supabase) or run a dev server.
+- **Deploy order:** (1) Scott creates a Turnstile widget in Cloudflare for
+  `buyback-agent.vercel.app`; (2) puts its site key in Vercel Production env
+  `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and deploys; (3) only then pastes the secret
+  into Supabase Auth's captcha settings (provider Turnstile) and enables it.
+  Enabling captcha before the widget ships rejects every sign-in.
+
 ### Auth emails branded and verified live (2026-07-31)
 
 Custom SMTP through Resend on `primalglobalconsulting.com`, both reachable
