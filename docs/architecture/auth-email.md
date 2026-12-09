@@ -130,20 +130,29 @@ to `signInWithOtp` as `captchaToken`. Supabase Auth verifies the token
 server-side. A token is single-use, so the widget remounts after every attempt.
 
 The widget renders only when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set. With it
-unset or empty, there is no widget and submit is never held.
+unset or empty, there is no widget and submit is never held. With it set, submit
+waits for a token while the widget loads. If the script fails to load or the
+widget reports an error, the form stops waiting and shows a line telling the user
+to reload if sign-in fails. Supabase's captcha setting is the only enforcer.
 
 **Order matters, and it is the reverse of the migration rule:**
 
-1. Create a Turnstile widget in Cloudflare for `buyback-agent.vercel.app`.
-2. Put its site key in Vercel Production env `NEXT_PUBLIC_TURNSTILE_SITE_KEY`
-   and deploy.
-3. Only then paste the secret into Supabase Auth's captcha settings
+1. Create a Turnstile widget in Cloudflare for `buyback-agent.vercel.app`, and
+   add the hostname of the preview deploy you will check on.
+2. Put the real site key in Vercel **Preview** env
+   `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, deploy a preview, and open its
+   `/sign-in`. The widget must show success, with no "domain not authorized" or
+   1102xx error in the console. The always-pass test key skips Cloudflare's
+   hostname check, so a local run does not cover this step.
+3. Only after that check passes, set the key in Vercel Production env and
+   deploy.
+4. Only then paste the secret into Supabase Auth's captcha settings
    (provider Turnstile) and enable it.
 
 If captcha is enabled before the widget ships, every sign-in is rejected for
-lack of a token. Preview deployments leave the key unset by default, so once
-captcha is on they cannot sign in against the hosted project; add the preview
-hostname to the widget if previews need to.
+lack of a token. Previews that should still sign in against the hosted project
+once captcha is on need the key in Preview env and their hostname on the widget;
+otherwise they render no widget and Supabase rejects their sign-ins.
 
 Cloudflare's documented test site keys, for local checks only:
 
