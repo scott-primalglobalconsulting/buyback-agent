@@ -5,6 +5,7 @@
 // here by construction (createBrowserClient reads only NEXT_PUBLIC_* env).
 import { useState } from 'react';
 import { createBrowserClient } from '@/lib/db/browser-client';
+import { Turnstile } from './turnstile';
 
 // The Inbucket hint only applies to the LOCAL Supabase stack (which captures
 // outbound mail in Inbucket). On a hosted project mail is really delivered, so
@@ -13,7 +14,40 @@ const USES_LOCAL_INBUCKET = /localhost|127\.0\.0\.1/.test(
   process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
 );
 
+// Public Turnstile site key. Unset (or empty) renders no widget, which is the
+// local default: local Supabase has captcha off (supabase/config.toml).
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || undefined;
+
 type Status = 'idle' | 'sending' | 'sent' | 'error';
+
+export function otpOptions(
+  origin: string,
+  captchaToken: string | null,
+): { emailRedirectTo: string; captchaToken?: string } {
+  const options: { emailRedirectTo: string; captchaToken?: string } = {
+    emailRedirectTo: `${origin}/auth/callback`,
+  };
+  if (captchaToken !== null) options.captchaToken = captchaToken;
+  return options;
+}
+
+// What the captcha means for submit. A pending token holds it; a widget that
+// failed (script blocked, widget error) does not, because Supabase's captcha
+// setting is the enforcer and a load failure must not become a sign-in outage.
+export function captchaGate(
+  siteKey: string | undefined,
+  captchaToken: string | null,
+  captchaFailed: boolean,
+): { holdSubmit: boolean; notice: string | null } {
+  if (siteKey === undefined) return { holdSubmit: false, notice: null };
+  if (captchaFailed) {
+    return {
+      holdSubmit: false,
+      notice: 'The security check did not load. If sign-in fails, reload the page.',
+    };
+  }
+  return { holdSubmit: !captchaToken, notice: null };
+}
 
 export function SignInForm({ initialError }: { initialError?: string }) {
   const [email, setEmail] = useState('');
@@ -21,6 +55,15 @@ export function SignInForm({ initialError }: { initialError?: string }) {
   const [message, setMessage] = useState<string | null>(
     initialError ? 'That sign-in link did not work. Request a new one below.' : null,
   );
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [widgetKey, setWidgetKey] = useState(0);
+  const [captchaFailed, setCaptchaFailed] = useState(false);
+  const captcha = captchaGate(TURNSTILE_SITE_KEY, captchaToken, captchaFailed);
+
+  function onToken(token: string | null) {
+    setCaptchaToken(token);
+    if (token) setCaptchaFailed(false);
+  }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -31,8 +74,11 @@ export function SignInForm({ initialError }: { initialError?: string }) {
     const supabase = createBrowserClient();
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
-      options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+      options: otpOptions(window.location.origin, captchaToken),
     });
+    // A Turnstile token is single-use: remount the widget for a fresh one.
+    setCaptchaToken(null);
+    setWidgetKey((k) => k + 1);
 
     if (error) {
       setStatus('error');
@@ -88,11 +134,20 @@ export function SignInForm({ initialError }: { initialError?: string }) {
           disabled={status === 'sending'}
         />
         {message ? <p className="signin-error">{message}</p> : null}
+        {TURNSTILE_SITE_KEY ? (
+          <Turnstile
+            key={widgetKey}
+            siteKey={TURNSTILE_SITE_KEY}
+            onToken={onToken}
+            onError={() => setCaptchaFailed(true)}
+          />
+        ) : null}
+        {captcha.notice ? <p className="signin-error">{captcha.notice}</p> : null}
         <div className="state-actions">
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={status === 'sending'}
+            disabled={status === 'sending' || captcha.holdSubmit}
           >
             {status === 'sending' ? 'Sending...' : 'Send magic link'}
           </button>

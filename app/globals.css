@@ -917,6 +917,12 @@ body {
   margin: 2px 0 0;
 }
 
+/* 65px is the Turnstile widget's normal height; reserving it stops layout shift. */
+.signin-captcha {
+  margin: 12px 0 0;
+  min-height: 65px;
+}
+
 /* ============================ THEME TOGGLE ============================ */
 /* A labelled two-state control, not an icon. The OS preference is the default;
    picking a side pins it (components/ThemeToggle.tsx). Words rather than a

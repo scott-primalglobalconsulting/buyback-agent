@@ -1,6 +1,6 @@
 # Local Development
 
-Last updated: 2026-07-23 13:05 MST
+Last updated: 2026-11-11 10:41 -0600
 
 ## Setup
 
@@ -19,8 +19,9 @@ npm run dev
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon key, RLS-scoped. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-side only. Bypasses RLS — used solely by `lib/db/guard.ts` for the deny-all abuse-guard tables. Never sent to the client. |
 | `SERVER_SALT` | Server-side only. Salts the per-IP hash (`sha256(ip + SERVER_SALT)`) used by the demo rate limiter so raw IPs are never stored. |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Public Cloudflare Turnstile site key for `/sign-in`. Leave empty locally: no widget renders and local Supabase keeps captcha off. Set in production only (`docs/architecture/auth-email.md`, "Captcha (Turnstile)"). |
 
-`.env.example` lists all five with no values and is tracked in git.
+`.env.example` lists all six with no values and is tracked in git.
 `.env.local` (or any `.env*.local`) holds real values and is gitignored.
 
 ## Supabase local

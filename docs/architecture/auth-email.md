@@ -1,6 +1,6 @@
 # Auth email — sender, template, and the rate limit that will bite you
 
-Last updated: 2026-07-31 14:01 -0500
+Last updated: 2026-12-09 15:22 -0600
 
 Sign-in is a magic link. Supabase Auth sends that email, so how it looks and who
 it appears to come from are configured in Supabase, not in this codebase. The
@@ -119,6 +119,48 @@ default.
 A Vercel preview deployment has a different hostname on every push, so magic
 links from a preview will not redirect unless that exact hostname is allowed.
 Test auth on production or on a stable alias.
+
+## Captcha (Turnstile)
+
+`signInWithOtp` runs in the browser, so without a captcha a script can create
+`auth.users` rows for any address and send mail from your domain. `/sign-in`
+renders a Cloudflare Turnstile widget (`app/sign-in/turnstile.tsx`, loaded as a
+`<script>` from `challenges.cloudflare.com`, no npm package) and passes its token
+to `signInWithOtp` as `captchaToken`. Supabase Auth verifies the token
+server-side. A token is single-use, so the widget remounts after every attempt.
+
+The widget renders only when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set. With it
+unset or empty, there is no widget and submit is never held. With it set, submit
+waits for a token while the widget loads. If the script fails to load or the
+widget reports an error, the form stops waiting and shows a line telling the user
+to reload if sign-in fails. Supabase's captcha setting is the only enforcer.
+
+**Order matters, and it is the reverse of the migration rule:**
+
+1. Create a Turnstile widget in Cloudflare for `buyback-agent.vercel.app`, and
+   add the hostname of the preview deploy you will check on.
+2. Put the real site key in Vercel **Preview** env
+   `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, deploy a preview, and open its
+   `/sign-in`. The widget must show success, with no "domain not authorized" or
+   1102xx error in the console. The always-pass test key skips Cloudflare's
+   hostname check, so a local run does not cover this step.
+3. Only after that check passes, set the key in Vercel Production env and
+   deploy.
+4. Only then paste the secret into Supabase Auth's captcha settings
+   (provider Turnstile) and enable it.
+
+If captcha is enabled before the widget ships, every sign-in is rejected for
+lack of a token. Previews that should still sign in against the hosted project
+once captcha is on need the key in Preview env and their hostname on the widget;
+otherwise they render no widget and Supabase rejects their sign-ins.
+
+Cloudflare's documented test site keys, for local checks only:
+
+- `1x00000000000000000000AA` always passes.
+- `3x00000000000000000000FF` forces an interactive challenge.
+
+Local Supabase keeps captcha off: `[auth.captcha]` stays commented out in
+`supabase/config.toml`, so local sign-in needs no key and no token.
 
 ## Verifying it worked
 
